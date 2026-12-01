@@ -28,6 +28,7 @@ from zhaquirks.xiaomi import (
 
 DETECTION_INTERVAL = 0x0102
 MOTION_SENSITIVITY = 0x010C
+RESET_MARGIN_S = 2
 
 
 class OppleCluster(XiaomiAqaraE1Cluster):
@@ -46,11 +47,15 @@ class LocalMotionCluster(MotionCluster):
 
     @property
     def reset_after(self) -> int:
-        """Use the device's `detection_interval` if known, else `reset_s`."""
+        """Reset 2 s after `detection_interval`, or after `reset_s` if it is unknown.
+
+        The sensor can report continued motion up to about 2 s after the interval
+        ends, so resetting exactly at the interval briefly turns motion off.
+        """
         interval = self.endpoint.opple_cluster.get(DETECTION_INTERVAL)
         if interval is None:
-            return self.reset_s
-        return int(interval)
+            interval = self.reset_s
+        return int(interval) + RESET_MARGIN_S
 
 
 class LumiLumiMotionAgl04(XiaomiCustomDevice):
