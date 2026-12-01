@@ -212,6 +212,55 @@ async def test_xiaomi_motion(zigpy_device_from_quirk, quirk):
     assert occupancy_listener.attribute_updates[1][1] == 0
 
 
+async def test_xiaomi_occupancy_reset_after_read(zigpy_device_from_quirk):
+    """Test that an occupied state read from the device is reset without motion."""
+    device = zigpy_device_from_quirk(
+        zhaquirks.xiaomi.aqara.motion_agl04.LumiLumiMotionAgl04
+    )
+
+    motion_listener = ClusterListener(device.endpoints[1].ias_zone)
+    occupancy_cluster = device.endpoints[1].occupancy
+    occupancy_id = OccupancySensing.AttributeDefs.occupancy.id
+
+    def mock_read(attributes, manufacturer=None):
+        records = [
+            foundation.ReadAttributeRecord(
+                attr, foundation.Status.SUCCESS, foundation.TypeValue(None, 1)
+            )
+            for attr in attributes
+        ]
+        return (records,)
+
+    patch_read = mock.patch.object(
+        occupancy_cluster, "_read_attributes", mock.AsyncMock(side_effect=mock_read)
+    )
+
+    with patch_read, mock.patch.object(occupancy_cluster, "reset_s", 0):
+        await occupancy_cluster.read_attributes([occupancy_id])
+        assert (
+            occupancy_cluster.get(occupancy_id) == OccupancySensing.Occupancy.Occupied
+        )
+
+        await asyncio.sleep(0.1)
+        assert (
+            occupancy_cluster.get(occupancy_id) == OccupancySensing.Occupancy.Unoccupied
+        )
+
+    assert motion_listener.cluster_commands == []
+
+    occupancy_cluster.update_attribute(
+        occupancy_id, OccupancySensing.Occupancy.Occupied
+    )
+    running_timer = occupancy_cluster._timer_handle
+
+    with patch_read, mock.patch.object(occupancy_cluster._loop, "call_later") as later:
+        await occupancy_cluster.read_attributes([occupancy_id])
+
+    assert later.mock_calls == []
+    assert occupancy_cluster._timer_handle is running_timer
+    running_timer.cancel()
+
+
 @pytest.mark.parametrize("presence", [0, 1, 0xFF, 2, None])
 @pytest.mark.parametrize("initial", [0, 1])
 async def test_aqara_fp1_heartbeat(zigpy_device_from_quirk, presence, initial):

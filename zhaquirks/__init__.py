@@ -28,6 +28,7 @@ import zigpy.types as t
 from zigpy.typing import UNDEFINED, UndefinedType
 from zigpy.util import ListenableMixin
 from zigpy.zcl import (
+    AttributeReadEvent,
     AttributeReportedEvent,
     AttributeUnsupportedEvent,
     AttributeUpdatedEvent,
@@ -489,6 +490,7 @@ class OccupancyWithReset(_Occupancy):
         super().__init__(*args, **kwargs)
         self.on_event(AttributeReportedEvent.event_type, self._handle_attribute_event)
         self.on_event(AttributeUpdatedEvent.event_type, self._handle_attribute_event)
+        self.on_event(AttributeReadEvent.event_type, self._handle_attribute_read)
 
     def _handle_attribute_event(
         self, event: AttributeReportedEvent | AttributeUpdatedEvent
@@ -498,6 +500,19 @@ class OccupancyWithReset(_Occupancy):
             if self._timer_handle:
                 self._timer_handle.cancel()
             self.endpoint.device.motion_bus.listener_event(MOTION_EVENT)
+            self._timer_handle = self._loop.call_later(self.reset_s, self._turn_off)
+
+    def _handle_attribute_read(self, event: AttributeReadEvent) -> None:
+        """Reset an occupied state read from the device, without a motion event.
+
+        The device reports its last occupied state, which is not new motion, so
+        only start the reset timer if none is running.
+        """
+        if (
+            event.attribute_id == OCCUPANCY_STATE
+            and event.value == ON
+            and self._timer_handle is None
+        ):
             self._timer_handle = self._loop.call_later(self.reset_s, self._turn_off)
 
 
